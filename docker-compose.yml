@@ -1,0 +1,61 @@
+services:
+  mediamtx:            # video "post office": receives and hands out streams
+    image: bluenviron/mediamtx:latest
+    ports: ["8554:8554", "8888:8888"]   # RTSP, HLS
+
+  publisher:           # pretends to be a camera by looping an MP4
+    image: linuxserver/ffmpeg:latest
+    volumes: ["./videos:/videos:ro"]
+    command: >
+      -re -stream_loop -1 -i /videos/traffic.mp4 -an
+      -c:v libx264 -preset veryfast -tune zerolatency -g 30 -bf 0 -pix_fmt yuv420p
+      -f rtsp -rtsp_transport tcp rtsp://mediamtx:8554/traffic
+    depends_on: [mediamtx]
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: traffic
+      POSTGRES_PASSWORD: traffic      # local demo only
+      POSTGRES_DB: traffic
+    ports: ["127.0.0.1:5432:5432"]
+    volumes:
+      - ./db/schema.sql:/docker-entrypoint-initdb.d/schema.sql:ro
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U traffic"]
+      interval: 3s
+
+  pipeline:            # DeepStream: needs an NVIDIA GPU
+    build: ./pipeline
+    volumes:
+      - ./models:/models
+      # Windows (WSL2) video decoder and encoder libraries, as in NVIDIA's WSL guide
+      - /usr/lib/wsl/lib/libnvcuvid.so.1:/usr/lib/x86_64-linux-gnu/libnvcuvid.so.1:ro
+      - /usr/lib/wsl/lib/libnvidia-encode.so.1:/usr/lib/x86_64-linux-gnu/libnvidia-encode.so.1:ro
+    environment:
+      DB_DSN: postgresql://traffic:traffic@postgres:5432/traffic
+      RTSP_IN: rtsp://mediamtx:8554/traffic
+      RTSP_OUT: rtsp://mediamtx:8554/annotated
+      LINE: "100,450,1180,450"        # x1,y1,x2,y2 on a 1280x720 frame
+      NVIDIA_DRIVER_CAPABILITIES: compute,video,utility
+    deploy:
+      resources:
+        reservations:
+          devices: [{driver: nvidia, count: 1, capabilities: [gpu]}]
+    depends_on:
+      postgres: {condition: service_healthy}
+      publisher: {condition: service_started}
+    restart: on-failure
+
+  api:                 # reads the database for the dashboard
+    build: ./api
+    environment:
+      DB_DSN: postgresql://traffic:traffic@postgres:5432/traffic
+    ports: ["127.0.0.1:8000:8000"]
+    depends_on:
+      postgres: {condition: service_healthy}
+
+volumes:
+  pgdata:

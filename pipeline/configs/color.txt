@@ -1,0 +1,19 @@
+# Secondary classifier: looks only at each cropped car and names its colour
+# (NVIDIA's CarColor model, converted to ONNX by tools/get_color_model.sh)
+[property]
+gpu-id=0
+net-scale-factor=1
+offsets=124;117;104
+model-color-format=1
+onnx-file=/models/color/carcolor.onnx
+labelfile-path=/models/color/labels.txt
+batch-size=1
+network-mode=0
+network-type=1
+process-mode=2
+gie-unique-id=2
+operate-on-gie-id=1
+operate-on-class-ids=0
+input-object-min-width=64
+input-object-min-height=64
+classifier-threshold=0.51

@@ -1,0 +1,7 @@
+node_modules/
+dist/
+__pycache__/
+.pytest_cache/
+videos/*.mp4
+models/color/
+terminal-session.txt
